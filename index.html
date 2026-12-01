@@ -92,6 +92,7 @@ footer { font-size: 15px; color: var(--muted); }
   body { font-size: 17px; }
   .award { grid-template-columns: 1fr; }
 }
+.covered { margin-top: 34px; }
 .covered .paper { display: grid; gap: 9px; }
 .bar-t { display: block; height: 15px; background: var(--line); border-radius: 2px; }
 .bar-s { display: block; height: 10px; background: var(--line); border-radius: 2px; opacity: 0.7; margin-top: 3px; }
@@ -116,13 +117,21 @@ footer { font-size: 15px; color: var(--muted); }
   <main>
     <section id="papers" aria-labelledby="papers-h">
       <h2 id="papers-h">Papers</h2>
-      <ol class="papers covered" aria-label="Four manuscripts under review; titles are hidden until publication">
-        <li class="paper"><span class="bar-t" style="width:94%"></span><span class="bar-t" style="width:58%"></span><span class="bar-s" style="width:30%"></span></li>
-        <li class="paper"><span class="bar-t" style="width:88%"></span><span class="bar-t" style="width:71%"></span><span class="bar-s" style="width:42%"></span></li>
+      <ol class="papers">
+        <li class="paper">
+          <h3><span class="nb">High-resolution</span> terrain mapping from global elevation products using geospatial foundation model embeddings</h3>
+          <p class="venue"><i>ISPRS Journal of Photogrammetry and Remote Sensing</i>, accepted</p>
+        </li>
+        <li class="paper">
+          <h3>Stable Accuracy, Drifting Reliability: Recursive <span class="nb">Pseudo-Label</span> Reuse in <span class="nb">Land-Cover</span> Mapping with Geospatial Foundation Embeddings</h3>
+          <p class="venue"><i>GIScience &amp; Remote Sensing</i>, accepted</p>
+        </li>
+      </ol>
+      <ol class="papers covered" aria-label="Two manuscripts under review; titles are hidden until publication">
         <li class="paper"><span class="bar-t" style="width:90%"></span><span class="bar-t" style="width:36%"></span><span class="bar-s" style="width:30%"></span></li>
         <li class="paper"><span class="bar-t" style="width:92%"></span><span class="bar-t" style="width:64%"></span><span class="bar-s" style="width:38%"></span></li>
       </ol>
-      <p class="hold">Four first-author manuscripts, under review. Shown on publication.</p>
+      <p class="hold">Two more first-author manuscripts, under review. Shown on publication.</p>
     </section>
 
     <section id="interests" aria-labelledby="int-h">
@@ -153,7 +162,7 @@ footer { font-size: 15px; color: var(--muted); }
       </div>
     </section>
 
-    <footer>Last updated November 2026</footer>
+    <footer>Last updated December 2026</footer>
   </main>
 </div>
 
