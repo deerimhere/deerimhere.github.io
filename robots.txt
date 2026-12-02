@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://deerimhere.github.io/sitemap.xml
