@@ -160,3 +160,8 @@ footer {justify-content:space-between;padding:26px 0 34px;border-top:1px solid v
   .block,article {break-inside:avoid}
   .bio,.paper-text {width:100%}
 }
+/* Give each scene more scroll distance on desktop so the landscape changes gradually. */
+@media(min-width:901px) {
+  .hero {margin-bottom:70svh}
+  #papers article.chapter:first-of-type {margin-bottom:70svh}
+}
