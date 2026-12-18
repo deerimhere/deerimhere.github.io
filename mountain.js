@@ -106,15 +106,24 @@ function elevation(x,y) {
   out vec3 world;
   void main(){
     density=gl_InstanceID==3?smoothstep(1.6,2.6,magnification):1.;
-    if(attr.z>0.)density*=canopyWeight;
     float seed=attr.y;
     vec3 p=pos;
-    float beam=p.x+.32*p.y-mode.z;
     if(layer==1){
       vec2 jitter=fract(vec2(73.71,19.33)*(seed+float(gl_InstanceID)*.513))-.5;
       if(attr.z==0.) p.xy+=jitter*lens.w;
-      float drift=(1.-mode.w)*(.01+seed*.108);
-      p.z+=drift+.009*seed*exp(-abs(beam)*36.);
+      if(attr.z==0.) p.z+=(1.-mode.w)*(.01+seed*.108);
+    }
+    // Positive distances are still forest. Sample after jitter so all returns
+    // and the surface meet the same scanning plane, even as the camera turns.
+    float beam=mode.z-p.x-.32*p.y;
+    if(layer==1){
+      float reveal=smoothstep(-.014,.002,beam);
+      density*=max(reveal,attr.z>0.?canopyWeight:mode.x);
+      if(density<=0.){
+        gl_Position=vec4(2.,2.,2.,1.);
+        gl_PointSize=1.;
+        return;
+      }
     }
     vec2 delta=p.xy-focus.xy;
     vec2 rot=mat2(tilt.x,tilt.y,-tilt.y,tilt.x)*delta;
@@ -139,7 +148,8 @@ function elevation(x,y) {
   }
   void main(){
     float sun=shape.x, tree=shape.z, d=abs(shape.w), h=world.z;
-    float cloud=mode.x, map=mode.y;
+    float map=mode.y;
+    vec3 laser=night?vec3(1.,.32,.12):vec3(.96,.15,.04);
     vec3 bg=night?vec3(.072,.083,.11):vec3(1.);
     vec3 high=night?vec3(1.,.43,.15):vec3(.85,.20,.05);
     vec3 low=night?vec3(.035,.47,.83):vec3(.09,.15,.30);
@@ -153,13 +163,13 @@ function elevation(x,y) {
     if(layer==1){
       float r=length(gl_PointCoord-.5);
       if(r>.5)discard;
-      float a=density*cloud*(.60+.40*shape.y)*(1.-smoothstep(.29,.51,r));
+      float a=density*(.60+.40*shape.y)*(1.-smoothstep(.29,.51,r));
       if(tree>0.){
         ramp=night?mix(jade,gold,tree*.89):mix(low,vec3(.08,.54,.64),tree);
         a*=.98;
       }
       vec3 c=mix(bg,ramp,.44+.68*sun);
-      c=mix(c,night?vec3(1.,.99,.85):high,pulse);
+      c=mix(c,laser,min(1.,1.5*pulse));
       color=vec4(c,a*edge);
       return;
     }
@@ -169,8 +179,10 @@ function elevation(x,y) {
     terrain=mix(terrain,night?vec3(.04,.2,.2):vec3(.105,.23,.35),topo*.54);
     vec3 chart=mix(bg,jade,clamp(.08*h+topo+.13*grid,0.,1.));
     vec3 tint=mix(bg,ramp,.048+.39*sun+.20*topo);
+    float cloud=max(mode.x,smoothstep(-.014,.002,shape.w));
     vec3 c=mix(mix(terrain,chart,map),tint,cloud);
-    c=mix(c,high,.51*pulse+.41*(1.-smoothstep(.0001,.0025,d)));
+    float core=1.-smoothstep(.0005,.0014+fwidth(shape.w),d);
+    c=mix(c,laser,min(1.,.39*pulse+.72*core));
     color=vec4(c,edge);
   }`;
   const program=gl.createProgram();
@@ -199,11 +211,11 @@ function elevation(x,y) {
   const magnification=loc('magnification'),canopyWeight=loc('canopyWeight');
   const focus=loc('focus'),lens=loc('lens'),tilt=loc('tilt'),mode=loc('mode'),layer=loc('layer'),night=loc('night');
   gl.enable(gl.DEPTH_TEST);
-  return function frame(angle,map,cloud,scan,growth,dark,zoom,p,q,mobile,ht,crowns,bioEnd){
+  return function frame(angle,map,cloud,scan,growth,dark,zoom,p,q,mobile,ht,crowns,bioEnd,lift){
     const cx=mix(-.05,grove.x,q),cy=mix(-.05,grove.y,q);
     const cz=mix(.215+.39*p,grove.z,q);
     const mid=mobile?.5:.697;
-    const vertical=(mobile?.715:.54)+(mobile?.079:.106)*(1-p);
+    const vertical=(mobile?.715:.54)+(mobile?.079:.106)*(1-p)-lift;
     const sx=(mobile?.87:.62)*zoom;
     const sy=(mobile?mix(ht<760?.095:.17,.17,p):.314)*zoom*(1+map*.82-q*.55*(1-map));
     const smallHeight=Math.max(.10,Math.min(.285,(.76-(bioEnd+27)/ht)/.79));
@@ -220,12 +232,13 @@ function elevation(x,y) {
     gl.uniform1i(night,dark);
     gl.uniform1i(layer,0);
     gl.drawElements(gl.TRIANGLE_STRIP,elements.length,gl.UNSIGNED_INT,0);
-    if(cloud>.001){
+    const sweeping=scan>-1.84; // x + .32*y at the far corner, with jitter
+    if(sweeping||cloud>.001){
       gl.uniform1i(layer,1);
       gl.depthMask(false);
 
       gl.drawArraysInstanced(gl.POINTS,0,total,zoom>1.6?4:3);
-      if(crowns>.001)gl.drawArrays(gl.POINTS,total,count-total);
+      if(sweeping||crowns>.001)gl.drawArrays(gl.POINTS,total,count-total);
 
       gl.depthMask(true);
     }

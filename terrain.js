@@ -28,9 +28,13 @@ const ramp=(position,start,end)=>curve(bound((position-start)/(end-start)));
 // same path, including the short overhead view between the papers.
 function layers(position){
   const map=ramp(position,1.02,1.39)-ramp(position,1.49,1.85);
-  const cloud=1-ramp(position,.16,.84)+ramp(position,1.5,1.96);
-  const crowns=1-ramp(position,.10,.62)+ramp(position,1.69,1.98);
-  return {map,cloud,crowns};
+  // Sweep the forest in world coordinates, then move past the edge of the mesh.
+  const t=bound(position);
+  const scan=.76-1.38*t-(mobile.matches?.92:.50)*t*(1-t)-1.28*ramp(t,.70,1);
+  // The second paper brings the whole point cloud back after the map view.
+  const cloud=ramp(position,1.5,1.96);
+  const crowns=ramp(position,1.69,1.98);
+  return {map,cloud,crowns,scan};
 }
 function playback(){
   const label=paused?'Play animation':'Pause animation';
@@ -70,13 +74,14 @@ textBlocks.forEach((block,i)=>block.addEventListener('focusin',()=>{
 function render(dt){
   if(!paused)time+=dt;
   const position=reduce.matches?chapter:scrollRatio;
-  const {map,cloud,crowns}=layers(position);
+  const {map,cloud,crowns,scan}=layers(position);
   const p=curve(bound(position)),q=curve(bound(position-1));
   const zoom=1+1.26*p+2.04*q;
   const angle=.075*Math.sin(time*.33)-.16*p+.34*q;
   const growth=curve(Math.min(1,time/1.8));
-  const scan=-.74+.91*(1-Math.cos(time*.58));
-  frame(angle,map,cloud,scan,growth,dark(),zoom,p,q,mobile.matches,ht,crowns,bioEnd);
+  // Keep the scan in the gap between the biography and paper on narrow screens.
+  const lift=mobile.matches?.37*ramp(position,0,.48)*(1-ramp(position,.48,.94)):0;
+  frame(angle,map,cloud,scan,growth,dark(),zoom,p,q,mobile.matches,ht,crowns,bioEnd,lift);
 }
 function tick(now){
   handle=0;
@@ -111,7 +116,9 @@ function pause(value){
 motion.onclick=()=>pause(!paused);
 reduce.addEventListener('change',()=>pause(reduce.matches));
 function updateFallback(){
-  const {map,cloud}=layers(reduce.matches?chapter:scrollRatio);
+  const position=reduce.matches?chapter:scrollRatio;
+  const {map,cloud:revisit}=layers(position);
+  const cloud=1-ramp(position,.16,.84)+revisit;
   const weights=[cloud,(1-cloud)*(1-map),(1-cloud)*map];
   fallbackImages.forEach((image,i)=>{
     if(weights[i]>0){
