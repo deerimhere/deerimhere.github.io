@@ -16,10 +16,10 @@ const textBlocks=[...document.querySelectorAll('.bio,.paper-text')];
 let width,ht,first,second,chapter=0,scrollRatio=0,bioEnd=0;
 const bound=v=>Math.min(1,Math.max(0,v));
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-const compact=matchMedia('(max-width: 640px)');
 let frame,visible=false,paused=reduce.matches,handle=0,stamp=0;
 let time=paused?4:0;
-let lastScroll=0,slow=0,quality=1,active=false;
+let dirty=false,active=false,idle=0;
+const opacities=[];
 const curve=t=>t*t*(3-2*t);
 const playing=()=>visible && !document.hidden && frame;
 const ramp=(position,start,end)=>curve(bound((position-start)/(end-start)));
@@ -45,27 +45,33 @@ function playback(){
 function size(){
   width=stage.clientWidth;
   ht=stage.clientHeight;
-  bioEnd=textBlocks[0].getBoundingClientRect().bottom+scrollY;
-  const anchor=el=>el.getBoundingClientRect().top+scrollY-parseFloat(getComputedStyle(el).scrollMarginTop);
+  const y=scrollY;
+  bioEnd=textBlocks[0].getBoundingClientRect().bottom+y;
+  const anchor=el=>el.getBoundingClientRect().top+y-parseFloat(getComputedStyle(el).scrollMarginTop);
   first=anchor(paperOne);
   second=anchor(paperTwo);
-  const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(1800000/(width*ht)))*quality;
+  // Keep the drawing buffer stable throughout a scroll.
+  const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(1400000/(width*ht)));
   const w=Math.round(width*ratio),h=Math.round(ht*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
 }
 function scrollScene(){
   if(!first)return;
-  lastScroll=performance.now();
-  scrollRatio=scrollY<first?bound(scrollY/first):1+bound((scrollY-first)/(second-first));
+  const y=scrollY,previous=reduce.matches?chapter:scrollRatio;
+  scrollRatio=y<first?bound(y/first):1+bound((y-first)/(second-first));
   chapter=Math.round(scrollRatio);
   // Keep fragments of the previous paper out of the next scene.
   textBlocks.forEach((block,index)=>{
     const distance=Math.abs(scrollRatio-index);
     const opacity=mobile.matches?1:1-curve(bound((distance-.54)/.36));
-    block.style.opacity=opacity;
+    if(opacities[index]!==opacity){
+      opacities[index]=opacity;
+      block.style.opacity=opacity;
+    }
   });
+  if(previous===(reduce.matches?chapter:scrollRatio))return;
   if(fallbackImages)updateFallback();
-  if(playing()&&paused)render(0);
+  refresh();
 }
 window.addEventListener('scroll',scrollScene,{passive:true});
 textBlocks.forEach((block,i)=>block.addEventListener('focusin',()=>{
@@ -81,30 +87,33 @@ function render(dt){
   const growth=curve(Math.min(1,time/1.8));
   // Keep the scan in the gap between the biography and paper on narrow screens.
   const lift=mobile.matches?.37*ramp(position,0,.48)*(1-ramp(position,.48,.94)):0;
-  frame(angle,map,cloud,scan,growth,dark(),zoom,p,q,mobile.matches,ht,crowns,bioEnd,lift);
+  frame.draw(angle,map,cloud,scan,growth,dark(),zoom,p,q,mobile.matches,ht,crowns,bioEnd,lift);
+}
+function schedule(){
+  if(!handle&&playing())handle=requestAnimationFrame(tick);
 }
 function tick(now){
   handle=0;
-  if(!playing()||paused)return;
+  if(!playing()||(!dirty&&paused))return;
   const elapsed=now-stamp;
-  const budget=now-lastScroll<180?1000/(compact.matches?30:60):1000/(compact.matches?24:30);
-  if(elapsed>=budget-1){
-    const dt=stamp?Math.min(.07,elapsed*.001):0;
-    if(stamp && elapsed>budget*1.9 && elapsed<200)slow++;
-    else slow=Math.max(0,slow-1);
-    if(slow>12 && quality>.7){quality*=.8;slow=0;size()}
-    stamp=now;
-    render(dt);
+  if((stamp&&elapsed<1000/60-1)||!frame.ready()){
+    schedule();
+    return;
   }
-  handle=requestAnimationFrame(tick);
+  render(stamp?Math.min(.07,elapsed*.001):0);
+  stamp=now;
+  dirty=false;
+  // The slow camera drift needs fewer frames. Scroll wakes it immediately.
+  if(!paused)idle=setTimeout(schedule,32);
 }
 function refresh(){
-  cancelAnimationFrame(handle);
-  handle=stamp=0;
-  if(!playing())return;
-  size();
-  render(0);
-  if(!paused)handle=requestAnimationFrame(tick);
+  dirty=true;
+  clearTimeout(idle);
+  if(playing())schedule();
+  else{
+    cancelAnimationFrame(handle);
+    handle=stamp=0;
+  }
 }
 function pause(value){
   paused=value;
@@ -130,7 +139,7 @@ function updateFallback(){
 }
 function fallback(){
   frame=null;
-  cancelAnimationFrame(handle);
+  refresh();
   stage.classList.add('static');
   if(!fallbackImages){
     fallbackImages=['points','relief','contours'].map(projection=>{
@@ -155,7 +164,8 @@ function initialize(){
       stage.removeAttribute('aria-label');
     }
     stage.classList.remove('static');
-    size();scrollScene();playback();
+    if(!first)size();
+    scrollScene();playback();
     refresh();
   }catch(error){
     console.warn('Using static terrain',error);

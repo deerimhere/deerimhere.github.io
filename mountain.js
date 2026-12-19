@@ -48,8 +48,7 @@ function elevation(x,y) {
   const small=matchMedia('(max-width:900px)').matches;
   const W=small?301:461,H=small?251:371,total=W*H;
   const trees=small?1900:4100, samples=small?54:96;
-  const vertices=new Float32Array(6*(total+trees*samples));
-  const elements=new Uint32Array((H-1)*(W*2+1));
+  const vertices=new Float32Array(6*(total+trees*samples/2));
   const step=2.6/(W-1),dy=2.1/(H-1);
   let peak=0;
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){
@@ -61,11 +60,6 @@ function elevation(x,y) {
     vertices[k*6+2]=h;
     vertices[k*6+4]=random();
     peak=Math.max(peak,h);
-    if(j===H-1)continue;
-    const offset=j*(2*W+1)+i*2;
-    elements[offset]=k;
-    elements[offset+1]=k+W;
-    if(i===W-1)elements[offset+2]=0xffffffff;
   }
   const height=i=>vertices[6*i+2];
   for(let k=0;k<total;k++)vertices[k*6+2]/=peak;
@@ -87,10 +81,13 @@ function elevation(x,y) {
     const size=.031+random()*.072,light=.55+random()*.45;
     for(let j=0;j<samples;j++){
       const t=random(),az=random()*6.283,r=t<.23?.0004:(1.-t)*size*.33*sqrt(random());
+      // Keep every other return without changing the random sequence of stands.
+      const seed=random();
+      if(j%2)continue;
       const k=count++*6;
       vertices[k]=x+r*cos(az);vertices[k+1]=y+r*sin(az);
       vertices[k+2]=h+size*t;vertices[k+3]=light;
-      vertices[k+4]=random();vertices[k+5]=t+.01;
+      vertices[k+4]=seed;vertices[k+5]=t+.01;
     }
   }
   const grove={x:.192,y:.448,z:sample(.192,.448)+.017};
@@ -130,7 +127,7 @@ function elevation(x,y) {
     float x=lens.x+rot.x*lens.y;
     float y=focus.w+rot.y*tilt.z-(p.z-focus.z)*tilt.w;
     gl_Position=vec4(2.*x-1.,1.-2.*y,-rot.y*.39-p.z*.41-(layer==1?.014:0.),1.);
-    gl_PointSize=lens.z*mix(.86,1.67,seed);
+    gl_PointSize=lens.z*mix(.86,1.67,seed)*(attr.z>0.?1.35:1.);
     shape=vec4(attr,beam);
     world=p;
   }`;
@@ -147,6 +144,11 @@ function elevation(x,y) {
     return 1.-smoothstep(.0,max(.00001,k*fwidth(x)),abs(fract(x+.5)-.5));
   }
   void main(){
+    float r=0.;
+    if(layer==1){
+      r=length(gl_PointCoord-.5);
+      if(r>.5)discard;
+    }
     float sun=shape.x, tree=shape.z, d=abs(shape.w), h=world.z;
     float map=mode.y;
     vec3 laser=night?vec3(1.,.32,.12):vec3(.96,.15,.04);
@@ -155,14 +157,25 @@ function elevation(x,y) {
     vec3 low=night?vec3(.035,.47,.83):vec3(.09,.15,.30);
     vec3 jade=night?vec3(.22,.94,.8):vec3(.105,.39,.62);
     vec3 gold=night?vec3(1.,.91,.5):vec3(.94,.54,.17);
+    float edge=smoothstep(-1.01,-.45,world.y)*(1.-smoothstep(.81,1.06,world.y));
+    float topo=0.;
+    vec3 chart=vec3(0.);
+    if(layer==0){
+      topo=max(line(h*58.,.84)*.54,line(h*11.6,1.2));
+      if(map>0.){
+        float grid=max(line(world.x*20.,.74),line(world.y*20.,.74));
+        chart=mix(bg,jade,clamp(.08*h+topo+.13*grid,0.,1.));
+        if(map==1.){
+          color=vec4(chart,edge);
+          return;
+        }
+      }
+    }
     vec3 ramp=mix(low,jade,smoothstep(.10,.37,h));
     ramp=mix(ramp,gold,smoothstep(.36,.64,h));
     ramp=mix(ramp,high,smoothstep(.6,.87,h));
-    float pulse=exp(-d*47.);
-    float edge=smoothstep(-1.01,-.45,world.y)*(1.-smoothstep(.81,1.06,world.y));
+    float pulse=mode.z< -1.84?0.:exp(-d*47.);
     if(layer==1){
-      float r=length(gl_PointCoord-.5);
-      if(r>.5)discard;
       float a=density*(.60+.40*shape.y)*(1.-smoothstep(.29,.51,r));
       if(tree>0.){
         ramp=night?mix(jade,gold,tree*.89):mix(low,vec3(.08,.54,.64),tree);
@@ -173,11 +186,12 @@ function elevation(x,y) {
       color=vec4(c,a*edge);
       return;
     }
-    float topo=max(line(h*58.,.84)*.54,line(h*11.6,1.2));
-    float grid=max(line(world.x*20.,.74),line(world.y*20.,.74));
     vec3 terrain=mix(night?vec3(.035,.12,.15):vec3(.20,.30,.44),night?vec3(.76,.87,.69):vec3(.97,.96,.91),sun);
     terrain=mix(terrain,night?vec3(.04,.2,.2):vec3(.105,.23,.35),topo*.54);
-    vec3 chart=mix(bg,jade,clamp(.08*h+topo+.13*grid,0.,1.));
+    if(mode.z< -1.84 && mode.x==0.){
+      color=vec4(mix(terrain,chart,map),edge);
+      return;
+    }
     vec3 tint=mix(bg,ramp,.048+.39*sun+.20*topo);
     float cloud=max(mode.x,smoothstep(-.014,.002,shape.w));
     vec3 c=mix(mix(terrain,chart,map),tint,cloud);
@@ -198,30 +212,45 @@ function elevation(x,y) {
     throw Error(gl.getAttachedShaders(program).map(s=>gl.getShaderInfoLog(s)).join(' ')+gl.getProgramInfoLog(program));
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-  // Sort the surface and tree returns along the scan direction (x + .32y) so the
-  // returns the beam has not reached yet form a prefix that can be drawn alone.
-  function order(start,end){
-    const n=end-start,idx=new Uint32Array(n),key=new Float32Array(n);
-    for(let i=0;i<n;i++){idx[i]=start+i;key[i]=vertices[6*(start+i)]+.32*vertices[6*(start+i)+1]}
-    idx.sort((a,b)=>key[a-start]-key[b-start]);
-    const keys=new Float32Array(n);
-    for(let i=0;i<n;i++)keys[i]=key[idx[i]-start];
-    return {idx,keys};
-  }
-  const ground=order(0,total),canopy=order(total,count);
+  // Pack columns within each horizontal band. Visible columns in a band
+  // share one draw range per layer, including when looking down at the map.
+  const cols=20,rows=5,tiles=cols*rows;
+  const dx=2.6/cols,band=2.1/rows;
   const sorted=new Float32Array(count*6),remap=new Uint32Array(total);
-  for(let i=0;i<total;i++){
-    remap[ground.idx[i]]=i;
-    sorted.set(vertices.subarray(6*ground.idx[i],6*ground.idx[i]+6),6*i);
+  function pack(start,end){
+    const offsets=new Uint32Array(tiles+1),keys=new Uint8Array(end-start);
+    for(let i=start;i<end;i++){
+      const col=Math.max(0,Math.min(cols-1,floor((vertices[6*i]+1.48)/dx)));
+      const row=Math.max(0,Math.min(rows-1,floor((vertices[6*i+1]+1.02)/band)));
+      const key=row*cols+col;
+      keys[i-start]=key;
+      offsets[key+1]++;
+    }
+    offsets[0]=start;
+    for(let i=1;i<=tiles;i++)offsets[i]+=offsets[i-1];
+    const next=offsets.slice();
+    for(let i=start;i<end;i++){
+      const dest=next[keys[i-start]]++;
+      if(i<total)remap[i]=dest;
+      for(let j=0;j<6;j++)sorted[dest*6+j]=vertices[i*6+j];
+    }
+    return offsets;
   }
-  for(let i=0;i<count-total;i++)
-    sorted.set(vertices.subarray(6*canopy.idx[i],6*canopy.idx[i]+6),6*(total+i));
-  for(let i=0;i<elements.length;i++)if(elements[i]!==0xffffffff)elements[i]=remap[elements[i]];
-  // Number of returns with x + .32y below the limit (binary search).
-  function ahead(keys,limit){
-    let lo=0,hi=keys.length;
-    while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<limit)lo=m+1;else hi=m}
-    return lo;
+  const ground=pack(0,total),canopy=pack(total,count);
+  // Both grid sizes divide evenly. Run strips along the longer tile axis.
+  const across=(W-1)/cols,down=(H-1)/rows;
+  const stride=(2*down+3)*across;
+  const elements=new Uint32Array(tiles*stride);
+  let index=0;
+  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+    for(let i=0;i<across;i++){
+      const base=row*down*W+col*across+i;
+      for(let j=0;j<=down;j++){
+        elements[index++]=remap[base+j*W];
+        elements[index++]=remap[base+j*W+1];
+      }
+      elements[index++]=0xffffffff;
+    }
   }
   gl.bufferData(gl.ARRAY_BUFFER,sorted,gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
@@ -236,7 +265,17 @@ function elevation(x,y) {
   const magnification=loc('magnification'),canopyWeight=loc('canopyWeight');
   const focus=loc('focus'),lens=loc('lens'),tilt=loc('tilt'),mode=loc('mode'),layer=loc('layer'),night=loc('night');
   gl.enable(gl.DEPTH_TEST);
-  return function frame(angle,map,cloud,scan,growth,dark,zoom,p,q,mobile,ht,crowns,bioEnd,lift){
+  const ranges=[];
+  // Poll without waiting. While the GPU is busy, keep only the latest pose.
+  let pending;
+  function ready(){
+    if(!pending)return true;
+    if(gl.clientWaitSync(pending,0,0)===gl.TIMEOUT_EXPIRED)return false;
+    gl.deleteSync(pending);
+    pending=null;
+    return true;
+  }
+  function draw(angle,map,cloud,scan,growth,dark,zoom,p,q,mobile,ht,crowns,bioEnd,lift){
     const cx=mix(-.05,grove.x,q),cy=mix(-.05,grove.y,q);
     const cz=mix(.215+.39*p,grove.z,q);
     const mid=mobile?.5:.697;
@@ -251,29 +290,52 @@ function elevation(x,y) {
     gl.uniform1f(magnification,zoom);
     gl.uniform1f(canopyWeight,crowns);
     gl.uniform4f(focus,cx,cy,cz,vertical);
-    gl.uniform4f(lens,mid,sx,Math.min(4.2,Math.max(1.25,canvas.width/(mobile?430:1050))*Math.pow(zoom,.42)),step*1.36);
+    const diameter=Math.max(1.25,canvas.width/(mobile?430:1050))*Math.pow(zoom,.42);
+    // Compensate for fewer ground returns in the opening view.
+    gl.uniform4f(lens,mid,sx,Math.min(4.2,diameter*(1+.18*(1-clamp(p/.2)))),step*1.36);
     gl.uniform4f(tilt,c,s,sy,sz);
     gl.uniform4f(mode,cloud,map,scan,growth);
     gl.uniform1i(night,dark);
     gl.uniform1i(layer,0);
-    gl.drawElements(gl.TRIANGLE_STRIP,elements.length,gl.UNSIGNED_INT,0);
-    const sweeping=scan>-1.84; // x + .32*y at the far corner, with jitter
-    if(sweeping||cloud>.001){
-      gl.uniform1i(layer,1);
-      gl.depthMask(false);
-
-      // While only the scan shows returns, draw the part the beam has not passed
-      // (plus a margin for jitter and the reveal edge), and thin the copies once
-      // scrolling has started.
-      const limit=scan+.025;
-      const only=cloud<=.001;
-      const surface=only?ahead(ground.keys,limit):total;
-      const copies=only&&p>.15?2:(zoom>1.6?4:3);
-      if(surface>0)gl.drawArraysInstanced(gl.POINTS,0,surface,copies);
-      const forest=crowns>.001?count-total:ahead(canopy.keys,limit);
-      if(forest>0)gl.drawArrays(gl.POINTS,total,forest);
-
-      gl.depthMask(true);
+    // Invert the horizontal projection at both ends of each band.
+    // Allow for jitter, point radius and the full range of heights.
+    const pad=.015+6/(canvas.width*sx),margin=.01*sy+6/canvas.height;
+    const slope=s/c;
+    const left=cx-mid/(sx*c)-pad,right=cx+(1-mid)/(sx*c)+pad;
+    // The second paper restores the surface first, then the trees.
+    const returning=cloud>.001;
+    ranges.length=0;
+    for(let row=0;row<rows;row++){
+      const y=row*band-1.02;
+      const a=(y-cy)*slope,b=(y+band-cy)*slope;
+      const x0=left+Math.min(a,b),x1=right+Math.max(a,b);
+      const lo=(x0-cx)*s,hi=(x1-cx)*s;
+      const top=vertical+sy*(Math.min(lo,hi)+(y-cy)*c)-(1.12-cz)*sz;
+      const bottom=vertical+sy*(Math.max(lo,hi)+(y+band-cy)*c)+cz*sz;
+      if(top>1+margin||bottom<-margin)continue;
+      const start=Math.max(0,floor((x0+1.48)/dx));
+      const end=Math.min(cols,Math.ceil((x1+1.48)/dx));
+      if(end<=start)continue;
+      const base=row*cols;
+      gl.drawElements(gl.TRIANGLE_STRIP,(end-start)*stride,gl.UNSIGNED_INT,(base+start)*stride*4);
+      const cut=returning?end:Math.min(end,Math.ceil((scan+.025-.32*y+1.48)/dx));
+      if(cut>start)ranges.push(base+start,base+cut);
     }
-  };
+    if(ranges.length)drawPoints(returning?4:2,!returning||crowns>.001);
+    pending=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  }
+  function drawPoints(copies,showTrees){
+    gl.uniform1i(layer,1);
+    gl.depthMask(false);
+    for(let i=0;i<ranges.length;i+=2){
+      const start=ground[ranges[i]],end=ground[ranges[i+1]];
+      gl.drawArraysInstanced(gl.POINTS,start,end-start,copies);
+    }
+    if(showTrees)for(let i=0;i<ranges.length;i+=2){
+      const start=canopy[ranges[i]],end=canopy[ranges[i+1]];
+      if(end>start)gl.drawArrays(gl.POINTS,start,end-start);
+    }
+    gl.depthMask(true);
+  }
+  return {ready,draw};
 }
