@@ -198,7 +198,32 @@ function elevation(x,y) {
     throw Error(gl.getAttachedShaders(program).map(s=>gl.getShaderInfoLog(s)).join(' ')+gl.getProgramInfoLog(program));
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,count*6),gl.STATIC_DRAW);
+  // Sort the surface and tree returns along the scan direction (x + .32y) so the
+  // returns the beam has not reached yet form a prefix that can be drawn alone.
+  function order(start,end){
+    const n=end-start,idx=new Uint32Array(n),key=new Float32Array(n);
+    for(let i=0;i<n;i++){idx[i]=start+i;key[i]=vertices[6*(start+i)]+.32*vertices[6*(start+i)+1]}
+    idx.sort((a,b)=>key[a-start]-key[b-start]);
+    const keys=new Float32Array(n);
+    for(let i=0;i<n;i++)keys[i]=key[idx[i]-start];
+    return {idx,keys};
+  }
+  const ground=order(0,total),canopy=order(total,count);
+  const sorted=new Float32Array(count*6),remap=new Uint32Array(total);
+  for(let i=0;i<total;i++){
+    remap[ground.idx[i]]=i;
+    sorted.set(vertices.subarray(6*ground.idx[i],6*ground.idx[i]+6),6*i);
+  }
+  for(let i=0;i<count-total;i++)
+    sorted.set(vertices.subarray(6*canopy.idx[i],6*canopy.idx[i]+6),6*(total+i));
+  for(let i=0;i<elements.length;i++)if(elements[i]!==0xffffffff)elements[i]=remap[elements[i]];
+  // Number of returns with x + .32y below the limit (binary search).
+  function ahead(keys,limit){
+    let lo=0,hi=keys.length;
+    while(lo<hi){const m=(lo+hi)>>1;if(keys[m]<limit)lo=m+1;else hi=m}
+    return lo;
+  }
+  gl.bufferData(gl.ARRAY_BUFFER,sorted,gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,elements,gl.STATIC_DRAW);
   gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
@@ -237,8 +262,16 @@ function elevation(x,y) {
       gl.uniform1i(layer,1);
       gl.depthMask(false);
 
-      gl.drawArraysInstanced(gl.POINTS,0,total,zoom>1.6?4:3);
-      if(sweeping||crowns>.001)gl.drawArrays(gl.POINTS,total,count-total);
+      // While only the scan shows returns, draw the part the beam has not passed
+      // (plus a margin for jitter and the reveal edge), and thin the copies once
+      // scrolling has started.
+      const limit=scan+.025;
+      const only=cloud<=.001;
+      const surface=only?ahead(ground.keys,limit):total;
+      const copies=only&&p>.15?2:(zoom>1.6?4:3);
+      if(surface>0)gl.drawArraysInstanced(gl.POINTS,0,surface,copies);
+      const forest=crowns>.001?count-total:ahead(canopy.keys,limit);
+      if(forest>0)gl.drawArrays(gl.POINTS,total,forest);
 
       gl.depthMask(true);
     }
