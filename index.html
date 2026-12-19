@@ -26,8 +26,7 @@
     if (['dark','light'].includes(saved)) document.documentElement.dataset.theme = saved;
   } catch {}
 </script>
-<noscript><style>#theme,#copy,figure { display:none!important } .chapter {min-height:0!important;padding-block:48px!important} .story {display:block!important}</style></noscript>
-<script defer src="mountain.js"></script>
+<noscript><style>#theme,#copy,#motion {display:none!important} #landscape {background:url(art/points-light.webp) right center/72% auto no-repeat} @media(max-width:900px){#landscape {background-position:center 76%;background-size:100% auto}}</style></noscript>
 <script defer src="terrain.js"></script>
 </head>
 <body id="home">

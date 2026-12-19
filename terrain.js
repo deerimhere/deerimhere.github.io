@@ -16,12 +16,10 @@ const textBlocks=[...document.querySelectorAll('.bio,.paper-text')];
 let width,ht,first,second,chapter=0,scrollRatio=0,bioEnd=0;
 const bound=v=>Math.min(1,Math.max(0,v));
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-let frame,visible=false,paused=reduce.matches,handle=0,stamp=0;
-let time=paused?4:0;
-let dirty=false,active=false,idle=0;
+let worker,visible=false,paused=reduce.matches,w,h;
+let ready=false,pending=false,dirty=false;
 const opacities=[];
 const curve=t=>t*t*(3-2*t);
-const playing=()=>visible && !document.hidden && frame;
 const ramp=(position,start,end)=>curve(bound((position-start)/(end-start)));
 
 // Each layer follows the scroll position directly. Scrolling back retraces the
@@ -51,13 +49,13 @@ function size(){
   first=anchor(paperOne);
   second=anchor(paperTwo);
   // Keep the drawing buffer stable throughout a scroll.
-  const ratio=Math.min(devicePixelRatio,1.65,Math.sqrt(1400000/(width*ht)));
-  const w=Math.round(width*ratio),h=Math.round(ht*ratio);
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  const ratio=Math.min(devicePixelRatio,1.6,Math.sqrt(780000/(width*ht)),1920/width,1440/ht);
+  w=Math.round(width*ratio*(mobile.matches?1:.82));
+  h=Math.round(ht*ratio);
 }
 function scrollScene(){
   if(!first)return;
-  const y=scrollY,previous=reduce.matches?chapter:scrollRatio;
+  const y=scrollY,previous=paused?chapter:scrollRatio;
   scrollRatio=y<first?bound(y/first):1+bound((y-first)/(second-first));
   chapter=Math.round(scrollRatio);
   // Keep fragments of the previous paper out of the next scene.
@@ -69,7 +67,7 @@ function scrollScene(){
       block.style.opacity=opacity;
     }
   });
-  if(previous===(reduce.matches?chapter:scrollRatio))return;
+  if(previous===(paused?chapter:scrollRatio))return;
   if(fallbackImages)updateFallback();
   refresh();
 }
@@ -77,69 +75,44 @@ window.addEventListener('scroll',scrollScene,{passive:true});
 textBlocks.forEach((block,i)=>block.addEventListener('focusin',()=>{
   if(Math.abs(i-scrollRatio)>.55)window.scrollTo({top:[0,first,second][i],behavior:'instant'});
 }));
-function render(dt){
-  if(!paused)time+=dt;
-  const position=reduce.matches?chapter:scrollRatio;
-  const {map,cloud,crowns,scan}=layers(position);
+// Keep at most one outstanding frame and sample the latest scroll on reply.
+function render(){
+  if(!dirty||pending||!ready||!visible||document.hidden||!w||!h)return;
+  pending=true;
+  dirty=false;
+  const position=paused?chapter:scrollRatio;
   const p=curve(bound(position)),q=curve(bound(position-1));
   const zoom=1+1.26*p+2.04*q;
-  const angle=.075*Math.sin(time*.33)-.16*p+.34*q;
-  const growth=curve(Math.min(1,time/1.8));
-  // Keep the scan in the gap between the biography and paper on narrow screens.
+  const angle=.073-.16*p+.34*q;
   const lift=mobile.matches?.37*ramp(position,0,.48)*(1-ramp(position,.48,.94)):0;
-  frame.draw(angle,map,cloud,scan,growth,dark(),zoom,p,q,mobile.matches,ht,crowns,bioEnd,lift);
-}
-function schedule(){
-  if(!handle&&playing())handle=requestAnimationFrame(tick);
-}
-function tick(now){
-  handle=0;
-  if(!playing()||(!dirty&&paused))return;
-  const elapsed=now-stamp;
-  if((stamp&&elapsed<1000/60-1)||!frame.ready()){
-    schedule();
-    return;
-  }
-  render(stamp?Math.min(.07,elapsed*.001):0);
-  stamp=now;
-  dirty=false;
-  // The slow camera drift needs fewer frames. Scroll wakes it immediately.
-  if(!paused)idle=setTimeout(schedule,32);
+  worker.postMessage({w,h,dark:dark(),...layers(position),angle,zoom,p,q,mobile:mobile.matches,ht,bioEnd,lift});
 }
 function refresh(){
   dirty=true;
-  clearTimeout(idle);
-  if(playing())schedule();
-  else{
-    cancelAnimationFrame(handle);
-    handle=stamp=0;
-  }
+  render();
 }
 function pause(value){
   paused=value;
-  if(paused && reduce.matches)time=Math.max(time,4);
-  playback();
   if(fallbackImages)updateFallback();
+  playback();
   refresh();
 }
 motion.onclick=()=>pause(!paused);
 reduce.addEventListener('change',()=>pause(reduce.matches));
 function updateFallback(){
-  const position=reduce.matches?chapter:scrollRatio;
-  const {map,cloud:revisit}=layers(position);
-  const cloud=1-ramp(position,.16,.84)+revisit;
-  const weights=[cloud,(1-cloud)*(1-map),(1-cloud)*map];
+  const map=!paused&&scrollRatio>1.24&&scrollRatio<1.67;
+  const active=map?2:chapter===1?1:0;
   fallbackImages.forEach((image,i)=>{
-    if(weights[i]>0){
+    if(i===active){
       const src='art/'+image.dataset.projection+'-'+root.dataset.theme+'.webp';
       if(image.getAttribute('src')!==src)image.src=src;
     }
-    image.style.opacity=weights[i];
+    image.hidden=i!==active;
   });
 }
 function fallback(){
-  frame=null;
-  refresh();
+  ready=false;
+  pending=false;
   stage.classList.add('static');
   if(!fallbackImages){
     fallbackImages=['points','relief','contours'].map(projection=>{
@@ -154,9 +127,10 @@ function fallback(){
   }
   updateFallback();
 }
-function initialize(){
-  try{
-    frame=makeMountain(canvas);
+function receive({data}){
+  pending=false;
+  if(data==='ready'){
+    ready=true;
     if(fallbackImages){
       fallbackImages.forEach(image=>image.remove());
       fallbackImages=null;
@@ -164,16 +138,11 @@ function initialize(){
       stage.removeAttribute('aria-label');
     }
     stage.classList.remove('static');
-    if(!first)size();
-    scrollScene();playback();
     refresh();
-  }catch(error){
-    console.warn('Using static terrain',error);
-    fallback();
-  }
+  }else if(data==='retry')refresh();
+  else if(data==='drawn')render();
+  else fallback();
 }
-canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();fallback()});
-canvas.addEventListener('webglcontextrestored',initialize);
 document.addEventListener('visibilitychange',refresh);
 const sizing=new ResizeObserver(()=>{size();scrollScene();refresh()});
 sizing.observe(stage);
@@ -182,9 +151,18 @@ sizing.observe(paperTwo);
 textBlocks.forEach(block=>sizing.observe(block));
 new IntersectionObserver(([entry])=>{
   visible=entry.intersectionRatio>.14;
-  if(visible&&!active){active=true;initialize()}
-  else refresh();
+  refresh();
 },{threshold:[0,.15]}).observe(stage);
+playback();
+try{
+  const view=canvas.transferControlToOffscreen();
+  worker=new Worker('mountain.js');
+  worker.onmessage=receive;
+  worker.onerror=fallback;
+  worker.postMessage({canvas:view},[view]);
+}catch{
+  fallback();
+}
 function setTheme(name){
   root.dataset.theme=name;
   toggle.setAttribute('aria-pressed',dark());
