@@ -29,7 +29,12 @@
     if (['dark','light'].includes(saved)) document.documentElement.dataset.theme = saved;
   } catch {}
 </script>
-<noscript><style>#theme,#copy,#motion {display:none!important} #landscape {background:url(art/points-light.webp) right center/72% auto no-repeat} @media(max-width:900px){#landscape {background-position:center 76%;background-size:100% auto}}</style></noscript>
+<noscript><style>figure,#theme,#copy{display:none!important}.chapter,#land-cover,#papers article:first-child{min-height:0;gap:24px;padding-block:12svh}.bio,.hero h1{margin:0}.paper-text{width:100%}</style></noscript>
+<script defer src="art/globe.js"></script>
+<script defer src="art/sites.js"></script>
+<script defer src="art/confidence.js"></script>
+<script defer src="field.js"></script>
+<script defer src="atlas.js"></script>
 <script defer src="terrain.js"></script>
 </head>
 <body id="home">
@@ -38,6 +43,7 @@
   <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></symbol>
 </svg>
 <header>
+  <a class="signature" href="#home">Geospatial AI &amp; Remote Sensing</a>
   <nav aria-label="Main">
     <a href="#papers">Papers</a><a href="#interests">Research</a><a href="#awards">Awards</a><a href="#contact">Contact</a>
   </nav>
@@ -50,18 +56,23 @@
   <div class="story">
     <figure>
       <div class="stage">
-        <canvas id="landscape" width="1200" height="820" role="img" aria-label="A synthetic mountain landscape changes from LiDAR points to shaded terrain, contour lines and a forest point cloud as you scroll."></canvas>
+        <canvas id="landscape" width="900" height="900" tabindex="0" aria-label="Interactive globe of Earth. Drag or press the arrow keys to rotate. Point or tap to inspect the surface. Press Enter to compare layers. Scroll to reveal US study sites. Use the region selector to compare terrain errors. Scroll into a study area to compare error maps on the terrain. Scroll further to unfold the map and compare ten generations of confidence. On the map, move with arrow keys and hold Space to fold the globe around that location."></canvas>
+        <canvas id="drift" aria-hidden="true"></canvas>
+        <span id="target-site" aria-hidden="true"></span>
       </div>
+      <figcaption>
+        <span id="map-caption">Drag to rotate · Scroll to reveal terrain</span>
+        <span id="sample" hidden></span>
+      </figcaption>
       <button id="motion" type="button" aria-label="Pause animation" title="Pause animation">
         <svg class="pause-icon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3"/></svg>
         <svg class="play-icon" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" fill="currentColor"/></svg>
       </button>
     </figure>
     <section class="chapter hero" aria-labelledby="name">
-      <div class="bio">
       <h1 id="name">Jimin Hwang</h1>
-      <p class="discipline">Geospatial AI &amp; Remote Sensing</p>
-      <p class="intro">I study how <em>geospatial foundation embeddings</em> behave in real mapping work, from <a href="#papers">bare-earth terrain</a> to <a href="#land-cover">where training labels come from</a>.</p>
+      <div class="bio">
+      <p class="intro">I use global elevation data and satellite imagery to <a href="#papers">map the ground beneath forests</a> and <a href="#land-cover">test how reliable land-cover maps are</a>.</p>
       <p class="affil">M.S. student at GSEL, School of Civil Engineering, Chungbuk National University (<span lang="ko">충북대학교</span>), advised by Prof.&nbsp;Hunsoo&nbsp;Song.</p>
       <div class="links">
         <a href="mailto:jimin.hwang@chungbuk.ac.kr"><svg class="icon"><use href="#mail"/></svg>Email</a>
@@ -70,10 +81,20 @@
       </div>
     </div>
     </section>
-    <section id="papers" aria-labelledby="papers-heading">
+    <section id="papers" aria-label="Papers">
       <article class="chapter">
         <div class="paper-text">
-          <h2 id="papers-heading">Papers</h2>
+          <h2 id="papers-heading" class="reading">What lies beneath the canopy?</h2>
+          <p class="lead">Across 113 US sites, we tested how well a model could recover bare ground from satellite elevation data.</p>
+          <div class="site-results">
+            <div class="site-line"><select id="region" aria-label="Compare held-out ecoregions"></select><span id="site-count"></span></div>
+            <div class="errors" aria-label="Elevation RMSE in metres">
+              <span>GLO-30<strong>5.70 m</strong></span>
+              <span>+ Sentinel-1/2<strong>3.14 m</strong></span>
+              <span>+ AlphaEarth<strong>2.61 m</strong></span>
+            </div>
+            <p>Elevation RMSE against USGS 3DEP · Lower is better</p>
+          </div>
           <h3>High-resolution terrain mapping from global elevation products using geospatial foundation model embeddings</h3>
           <p class="venue"><i>ISPRS Journal of Photogrammetry and Remote Sensing</i>, 244, 463–481 (2027)</p>
           <div class="sources">
@@ -82,8 +103,84 @@
           </div>
         </div>
       </article>
+      <section class="cases" aria-label="Local terrain errors">
+        <div class="flight">
+          <div class="location">
+            <label class="place"><select id="location" aria-label="Study example">
+              <option value="9">Middle Tennessee</option>
+              <option value="8">Central Illinois</option>
+              <option value="7">Southern California</option>
+            </select></label>
+            <h2>How much closer to the ground?</h2>
+            <div class="readings">
+              <div>GLO-30<strong id="source-error">14.87 m</strong></div>
+              <div>+ AlphaEarth<strong id="model-error">5.76 m</strong></div>
+            </div>
+            <p>Elevation RMSE against USGS 3DEP</p>
+            <p class="legend"><span>Too high</span><span>Too low</span></p>
+          </div>
+          <div class="scrub">
+            <input id="wipe" type="range" min="0" max="100" value="50" aria-label="GLO-30 share of the terrain. Scroll or drag to compare.">
+          </div>
+        </div>
+        <div id="terrain-errors"></div>
+        <div class="flat-cases">
+          <img hidden data-field="surface-9" src="art/surface-9.webp" alt="">
+          <img hidden data-field="surface-8" src="art/surface-8.webp" alt="">
+          <img hidden data-field="surface-7" src="art/surface-7.webp" alt="">
+        <h2 id="compare-heading">How much closer to the ground?</h2>
+        <p class="case-intro">Move the line to compare GLO-30 with the AlphaEarth model. Red is above the 3DEP reference, blue below it.</p>
+        <div class="comparisons">
+          <div class="site">
+            <h3>Southern California</h3>
+            <div class="comparison">
+              <img loading="lazy" decoding="async" data-field="isprs-7-glo" src="art/isprs-7-glo.webp" alt="GLO-30 elevation error in Southern California">
+              <div class="revealed"><img loading="lazy" decoding="async" data-field="isprs-7-ae" src="art/isprs-7-ae.webp" alt="DualBranch-FiLM elevation error with AlphaEarth"></div>
+              <i aria-hidden="true"></i>
+              <input type="range" min="0" max="100" value="50" aria-label="GLO-30 share in Southern California">
+            </div>
+            <div class="values"><span>GLO-30 <b>1.20 m</b></span><span>AlphaEarth <b>0.85 m</b></span></div>
+          </div>
+          <div class="site">
+            <h3>Central Illinois</h3>
+            <div class="comparison">
+              <img loading="lazy" decoding="async" data-field="isprs-8-glo" src="art/isprs-8-glo.webp" alt="GLO-30 elevation error in Central Illinois">
+              <div class="revealed"><img loading="lazy" decoding="async" data-field="isprs-8-ae" src="art/isprs-8-ae.webp" alt="DualBranch-FiLM elevation error with AlphaEarth"></div>
+              <i aria-hidden="true"></i>
+              <input type="range" min="0" max="100" value="50" aria-label="GLO-30 share in Central Illinois">
+            </div>
+            <div class="values"><span>GLO-30 <b>7.36 m</b></span><span>AlphaEarth <b>3.44 m</b></span></div>
+          </div>
+          <div class="site">
+            <h3>Middle Tennessee</h3>
+            <div class="comparison">
+              <img loading="lazy" decoding="async" data-field="isprs-9-glo" src="art/isprs-9-glo.webp" alt="GLO-30 elevation error in Middle Tennessee">
+              <div class="revealed"><img loading="lazy" decoding="async" data-field="isprs-9-ae" src="art/isprs-9-ae.webp" alt="DualBranch-FiLM elevation error with AlphaEarth"></div>
+              <i aria-hidden="true"></i>
+              <input type="range" min="0" max="100" value="50" aria-label="GLO-30 share in Middle Tennessee">
+            </div>
+            <div class="values"><span>GLO-30 <b>14.87 m</b></span><span>AlphaEarth <b>5.76 m</b></span></div>
+          </div>
+        </div>
+        <p class="case-note">Example RMSE in metres · Each site has its own error scale · Figures 7–9</p>
+        </div>
+      </section>
       <article class="chapter" id="land-cover">
+        <div class="world-heading">
+          <h2 class="reading">Can a map learn from itself?</h2>
+          <div class="trajectory" aria-label="Test results by generation">
+            <span>Generation <b id="gen">0</b><span class="limit"> / 9</span></span>
+            <span>Accuracy <b id="oa">65.1%</b></span>
+            <span>Calibration error <b id="ece">0.58%</b></span>
+          </div>
+        </div>
         <div class="paper-text">
+          <div class="drift-key">
+            <span id="key-title">Confidence change since generation 0</span>
+            <span class="key-colors"><span>Higher</span><span>Lower</span></span>
+            <span id="cell-detail">Scroll through generations ↓</span>
+          </div>
+          <p class="lead">As the model reuses its own labels, accuracy stays near 65%. How well does its confidence match reality?</p>
           <h3>Stable Accuracy, Drifting Reliability: Recursive <span>Pseudo-Label</span> Reuse in <span>Land-Cover</span> Mapping with Geospatial Foundation Embeddings</h3>
           <p class="venue"><i>GIScience &amp; Remote Sensing</i>, 63(1), 2769671 (2026)</p>
           <div class="sources">
@@ -97,6 +194,18 @@
     <h2>Research interests</h2>
     <p class="topics">Geospatial foundation models, satellite remote sensing, deep learning for Earth observation, terrain and 3D mapping (LiDAR), and GeoAI.</p>
   </section>
+  <details class="data">
+    <summary>About the globe</summary>
+    <p>The globe uses relief and land cover on a shared quarter-degree grid. The second map overlays results from the land-cover study on a fixed MODIS background.</p>
+    <p>Scroll through ten generations of accumulated pseudo-labels (arm D, S5). Each dot shows how much the mean confidence of test predictions changed from generation 0. Larger dots mean larger changes. Confidence can rise even when a prediction is wrong. Expected calibration error measures the gap between confidence and observed accuracy across confidence bins.</p>
+    <p>We averaged accuracy and temperature-scaled expected calibration error across three sampling seeds. We combined class means by sample count within each of 2,204 sampled 3° cells. The dots mark cell centers. Blank areas may have no samples or little change.</p>
+    <p>Adapted from <a href="https://doi.org/10.5281/zenodo.20233021">Hwang, Jeong &amp; Song (2026), v1.1.0</a>, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. See the <a href="https://doi.org/10.1080/15481603.2026.2769671">paper</a> for the study design.</p>
+    <p>The US globe marks the centers of 113 <a href="https://github.com/hunsoosong/alphaearth-terrain-refinement/blob/main/data/regions_config.py">study areas</a>. The relief behind them provides geographic context. Each marker reports the error across its held-out ecoregion. The eight-region mean gives each region equal weight.</p>
+    <p>The local terrain uses <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen Terrain Tiles</a> with elevation data courtesy of the U.S. Geological Survey (3DEP, GMTED2010 and SRTM). The view follows the published coordinates. Relief is exaggerated and the figure overlays are approximately aligned to the reference terrain. Each example has its own error scale.</p>
+    <p>The first comparison uses the upsampled Copernicus GLO-30 baseline and two DualBranch-FiLM models using GLO-30 with either Sentinel-1/2 or AlphaEarth. Regional values come from Tables 3–4 of <a href="https://doi.org/10.1016/j.isprsjprs.2026.11.051">Hwang &amp; Song (2027)</a>. The three local comparisons display the original signed-error panels from Figures 7–9. Their RMSE values describe those examples only.</p>
+    <p>Relief and ocean depth come from <a href="https://doi.org/10.1029/2019EA000658">SRTM15+ v2.7</a> via <a href="https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html">GMT Earth Relief</a>. Heights are rounded, with exaggerated relief. The moving light is an illustration.</p>
+    <p>Land cover uses the 2024 MODIS IGBP classification from <a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA EOSDIS GIBS</a>. Colors group related classes. Point at the map to compare a sampled cell with its initial confidence. Hold a location to wrap the globe around it, then release to unfold it again. With a keyboard, use the arrow keys and hold Space. Near coastlines these datasets can disagree.</p>
+  </details>
   <section class="block" id="awards">
     <h2>Awards</h2>
     <ol>
